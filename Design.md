@@ -1,15 +1,5 @@
 # NetSniffer Design Document
 
-<!--
-Conventions (delete this block once you've internalised it):
-- One idea per section. If a section spills past a screen, it wants
-  its own file under docs/.
-- Every "why" belongs here or in an ADR, not in the README.
-- Keep this table of contents in sync with the headers below.
-- Anything in <angle brackets> is a prompt — replace or delete it.
-<Draft | Reviewed | Stable>
--->
-
 **Status:** Draft · **Last updated:** 2026-12-15 · **Owner:** meisaki
 
 ## Table of contents
@@ -20,7 +10,6 @@ Conventions (delete this block once you've internalised it):
 4. [Data flow](#4-data-flow)
 5. [Key decisions](#5-key-decisions)
 6. [Data structure](#6-detection-engine)
-7. [Storage](#7-storage)
 
 ## 1. Overview
 
@@ -137,33 +126,57 @@ Historical alerts should be stored more permanently to see past alerts.
 
 ### 6.1 Rules / logic
 
-port scan:
+Port scan:
 
 - condition: `count(dest_ports) > threshold` for a single connection [src_ip -> dest_ip] in a time window.
 - threshold: acceptable number of unique ports accessed.
 
-syn flood:
+```
+  key:(source_ip, dest_ip)
+
+  value: {key: dest_ports, value:[timestamps]}
+```
+
+Syn flood:
 
 - condition: `count(completed_handshakes) / count(total_syn_rcvd)  < threshold`
 - threshold: acceptable completion rate. anything below is syn flood
 
-dns - unqie subdomain:
+```
+for connections:
+
+key: (source ip, dest ip, source port, dest port)
+value: status <SYN_SENT | ACK_RECIEVED | CONNECTED>, [timestamps]
+
+for syn floods:
+
+key: dest_ip
+val: total_syn, real_connection
+```
+
+DNS - unqie subdomain:
 
 - condition: `count(queries_to_domain.unique_subdomain) > threshold` in a time window
 
-dns - domain too long:
+DNS - domain too long:
 
 - condition: `length(domain_name) > threshold` for a single query
 
-dns - NXDOMAIN responses:
+DNS - NXDOMAIN responses:
 
 - condition: `count(response === NXDOMAIN) > threshold` in a time window
 
-dns - repeated queries:
+DNS - repeated queries:
 
 - condition: `count(query_to_single_domain) > threshold` in a time window
 
-#### Alerts
+```
+For DNS anomalies:
+key: source_ip, base_domain
+value: [subdomains], [nxdomains], [beacons]
+```
+
+### 6.2 Alerts
 
 alert structure:
 
@@ -175,4 +188,23 @@ alert structure:
 - Detection details (e.g. number of unique ports detected)
 - Detection rule ID
 
-## 7. Storage
+### 6.3 Storage
+
+Store alerts and packet metadata.
+
+- metadata should be deleted after 7 days.
+- alerts should be stored on permanent basis
+
+#### Alerts:
+
+- Timestamp
+- Alert type
+- Source IP
+- Destination IP
+- Detection details (e.g. number of unique ports detected)
+
+#### Packet Metadata:
+
+- source ip
+- destination ip
+- timestamp
