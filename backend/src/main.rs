@@ -1,9 +1,18 @@
 use pcap::{Capture, Device};
 use std::sync::mpsc::TrySendError;
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::tables::DetectionTables;
+
+mod detector;
+mod parser;
+mod tables;
 
 fn main() {
     let device = Device::lookup().unwrap().unwrap();
+
+    let mut tables = DetectionTables::default();
 
     // promisc = grab all the packets passing through
     // immediate_mode = do not batch packets, and deliver them straight away
@@ -19,10 +28,9 @@ fn main() {
     // set bound at 1000 to avoid infinite growth
     let (tx, rx) = std::sync::mpsc::sync_channel(1000);
 
-    /*
-     * Capture Thread
-     *
-     * captures packets and sends it to the queue
+    /* Capture Thread
+
+    Captures packets and sends it to the queue
      */
     thread::spawn(move || {
         loop {
@@ -43,47 +51,48 @@ fn main() {
         }
     });
 
-    /*
-    Detection Thread
+    /* Detection Thread
 
     Parses packets in queue, and sends it through detection engine
      */
-    println!();
     let thread1 = thread::spawn(move || {
         loop {
+            let timestamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
             let raw_packet = rx.recv().unwrap();
 
             // let dest_mac = &raw_packet[0..6];
             // let src_mac = &raw_packet[6..11];
             let ethernet_type = u16::from_be_bytes([raw_packet[12], raw_packet[13]]);
-
-            println!("destination MAC address: {}", get_mac(&raw_packet[0..6]));
-            println!("source MAC address: {}", get_mac(&raw_packet[6..12]));
+            let ip_packets = &raw_packet[14..];
 
             match ethernet_type {
-                0x800 => println!("IPv4"),
-                0x86DD => println!("IPv6"),
-                _ => println!("Rest of nonsense detected"),
+                0x800 => {
+                    //IPv4;
+                    let Some(packet) = parser::parse_v4(ip_packets, timestamp) else {
+                        continue;
+                    };
+
+                    detector::detect(&packet, &mut tables);
+                }
+                0x86DD => {
+                    //IPv6
+                    let Some(packet) = parser::parse_v6(ip_packets, timestamp) else {
+                        continue;
+                    };
+                    detector::detect(&packet, &mut tables);
+                }
+                0x806 => {
+                    //ARP
+                }
+                other => {
+                    println!("None implemented code detected. code: 0x{:X}", other)
+                }
             }
-
-            // println!("ethernet type: {:04X}", ethernet_type);
-
-            println!();
         }
-
-        // for i in 0..5 {
-        //     println!("{:?}", rx.recv().unwrap()[0..7])
-        // }
     });
 
     thread1.join().unwrap();
-}
-
-fn get_mac(raw_mac: &[u8]) -> String {
-    let mac: String = format!(
-        "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-        raw_mac[0], raw_mac[1], raw_mac[2], raw_mac[3], raw_mac[4], raw_mac[5]
-    );
-
-    return mac;
 }

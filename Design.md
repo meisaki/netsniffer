@@ -132,9 +132,11 @@ Port scan:
 - threshold: acceptable number of unique ports accessed.
 
 ```
+amended
+
   key:(source_ip, dest_ip)
 
-  value: {key: dest_ports, value:[timestamps]}
+  value: queue[(timestamps, dest_port)]
 ```
 
 Syn flood:
@@ -143,15 +145,18 @@ Syn flood:
 - threshold: acceptable completion rate. anything below is syn flood
 
 ```
+amended
+
+
 for connections:
 
 key: (source ip, dest ip, source port, dest port)
-value: status <SYN_SENT | ACK_RECIEVED | CONNECTED>, [timestamps]
+value: status <SYN_SENT | SYNACK_RECIEVED | CONNECTED>, first_timestamp, last_timestamp
 
 for syn floods:
 
 key: dest_ip
-val: total_syn, real_connection
+val: total_syn, complete_connection
 ```
 
 DNS - unqie subdomain:
